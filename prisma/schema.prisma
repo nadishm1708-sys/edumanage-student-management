@@ -1,0 +1,306 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  GRADUATED
+}
+
+enum TeacherStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+}
+
+enum ExamStatus {
+  SCHEDULED
+  ONGOING
+  COMPLETED
+}
+
+enum FeeStatus {
+  PAID
+  PENDING
+  PARTIALLY_PAID
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CARD
+  CHEQUE
+  ONLINE
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String
+  name         String
+  role         Role         @default(STUDENT)
+  isActive     Boolean      @default(true)
+  avatarUrl    String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  student          Student?
+  teacher          Teacher?
+  markedAttendance Attendance[] @relation("AttendanceMarkedBy")
+  enteredResults   ExamResult[] @relation("ResultEnteredBy")
+  recordedPayments FeePayment[] @relation("PaymentRecordedBy")
+
+  @@index([role])
+  @@index([isActive])
+}
+
+model Teacher {
+  id             String        @id @default(cuid())
+  teacherCode    String        @unique
+  userId         String?       @unique
+  fullName       String
+  email          String        @unique
+  phone          String
+  qualification  String
+  primarySubject String
+  joiningDate    DateTime      @default(now())
+  status         TeacherStatus @default(ACTIVE)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  homeroomClasses  Class[]        @relation("ClassHomeroomTeacher")
+  classAssignments ClassSubject[]
+
+  @@index([status])
+  @@index([fullName])
+}
+
+model Class {
+  id           String   @id @default(cuid())
+  name         String
+  section      String
+  gradeLevel   Int
+  roomNumber   String?
+  academicYear String   @default("2025-2026")
+  capacity     Int      @default(35)
+  teacherId    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  homeroomTeacher Teacher?       @relation("ClassHomeroomTeacher", fields: [teacherId], references: [id], onDelete: SetNull)
+  students        Student[]
+  subjects        ClassSubject[]
+  attendances     Attendance[]
+  examinations    Examination[]
+
+  @@unique([name, section, academicYear])
+  @@index([academicYear])
+  @@index([teacherId])
+}
+
+model Subject {
+  id          String   @id @default(cuid())
+  name        String
+  code        String   @unique
+  description String?
+  creditHours Int      @default(4)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  classes      ClassSubject[]
+  examSubjects ExamSubject[]
+  examResults  ExamResult[]
+
+  @@index([name])
+}
+
+model ClassSubject {
+  id        String   @id @default(cuid())
+  classId   String
+  subjectId String
+  teacherId String?
+  createdAt DateTime @default(now())
+
+  class   Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subject Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacher Teacher? @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+
+  @@unique([classId, subjectId])
+  @@index([teacherId])
+  @@index([subjectId])
+}
+
+model Student {
+  id            String        @id @default(cuid())
+  studentCode   String        @unique
+  userId        String?       @unique
+  fullName      String
+  email         String        @unique
+  phone         String
+  gender        Gender
+  dateOfBirth   DateTime      @db.Date
+  address       String
+  classId       String
+  admissionDate DateTime      @default(now()) @db.Date
+  guardianName  String
+  guardianPhone String
+  status        StudentStatus @default(ACTIVE)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  class       Class        @relation(fields: [classId], references: [id], onDelete: Restrict)
+  attendances Attendance[]
+  examResults ExamResult[]
+  fees        Fee[]
+
+  @@index([classId])
+  @@index([fullName])
+  @@index([status])
+}
+
+model Attendance {
+  id         String           @id @default(cuid())
+  studentId  String
+  classId    String
+  date       DateTime         @db.Date
+  status     AttendanceStatus
+  remarks    String?
+  markedById String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  student  Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  class    Class   @relation(fields: [classId], references: [id], onDelete: Cascade)
+  markedBy User?   @relation("AttendanceMarkedBy", fields: [markedById], references: [id], onDelete: SetNull)
+
+  @@unique([studentId, date])
+  @@index([classId, date])
+  @@index([date])
+  @@index([status])
+}
+
+model Examination {
+  id           String     @id @default(cuid())
+  name         String
+  term         String
+  academicYear String     @default("2025-2026")
+  classId      String
+  startDate    DateTime   @db.Date
+  endDate      DateTime   @db.Date
+  description  String?
+  status       ExamStatus @default(SCHEDULED)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  class        Class         @relation(fields: [classId], references: [id], onDelete: Cascade)
+  examSubjects ExamSubject[]
+  results      ExamResult[]
+
+  @@index([classId])
+  @@index([academicYear])
+  @@index([status])
+}
+
+model ExamSubject {
+  id            String    @id @default(cuid())
+  examinationId String
+  subjectId     String
+  maxMarks      Float     @default(100)
+  passingMarks  Float     @default(40)
+  examDate      DateTime? @db.Date
+
+  examination Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  subject     Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([examinationId, subjectId])
+  @@index([subjectId])
+}
+
+model ExamResult {
+  id            String   @id @default(cuid())
+  examinationId String
+  studentId     String
+  subjectId     String
+  marksObtained Float
+  maxMarks      Float    @default(100)
+  grade         String
+  remarks       String?
+  enteredById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  examination Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  student     Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subject     Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  enteredBy   User?       @relation("ResultEnteredBy", fields: [enteredById], references: [id], onDelete: SetNull)
+
+  @@unique([examinationId, studentId, subjectId])
+  @@index([studentId])
+  @@index([examinationId])
+  @@index([subjectId])
+}
+
+model Fee {
+  id           String    @id @default(cuid())
+  studentId    String
+  title        String
+  academicYear String    @default("2025-2026")
+  category     String    @default("Tuition")
+  totalAmount  Float
+  paidAmount   Float     @default(0)
+  dueDate      DateTime  @db.Date
+  status       FeeStatus @default(PENDING)
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  student  Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  payments FeePayment[]
+
+  @@index([studentId])
+  @@index([status])
+  @@index([dueDate])
+}
+
+model FeePayment {
+  id              String        @id @default(cuid())
+  feeId           String
+  amount          Float
+  paymentDate     DateTime      @default(now()) @db.Date
+  paymentMethod   PaymentMethod @default(CASH)
+  referenceNumber String?
+  notes           String?
+  recordedById    String?
+  createdAt       DateTime      @default(now())
+
+  fee        Fee   @relation(fields: [feeId], references: [id], onDelete: Cascade)
+  recordedBy User? @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([feeId])
+  @@index([paymentDate])
+}
